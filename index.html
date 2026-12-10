@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="id">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>[hidden]{display:none!important}</style>
+<title>Scan Kartu Perdana</title>
+<meta name="claude:search" content="Aplikasi multiscan QR kartu perdana. Memindai banyak kartu SIM lewat kamera, foto, atau alat scanner, lalu menyusun daftar NomorSimcard#4 digit akhir ICCID untuk disalin.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* satu kolom: tombol scan, status, daftar hasil */
+:root{--bg:#f3f6f6;--card:#fff;--fg:#142326;--mut:#566a6e;--line:#d3dfe0;--acc:#0b6e75;--on:#fff;--ok:#18703a;--warn:#8a5a00;--bad:#b3261e;--mono:ui-monospace,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1718;--card:#162324;--fg:#e6efef;--mut:#9bb0b3;--line:#2a3d3f;--acc:#58c3ca;--on:#072224;--ok:#6fd392;--warn:#f0bd55;--bad:#ff8a80;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1718;--card:#162324;--fg:#e6efef;--mut:#9bb0b3;--line:#2a3d3f;--acc:#58c3ca;--on:#072224;--ok:#6fd392;--warn:#f0bd55;--bad:#ff8a80;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif;padding-block:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+h1{font-size:20px;margin:0}h2{font-size:16px;margin:0}
+p{margin:0;color:var(--mut)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button,.btn,select,input[type=text]{font:inherit;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:10px 14px}
+button,.btn{cursor:pointer;font-weight:600}
+.main{background:var(--acc);border-color:var(--acc);color:var(--on)}
+.grow{flex:1 1 150px;text-align:center;min-width:0}
+:focus-visible,.btn:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+.btn input{position:absolute;opacity:0;width:1px;height:1px}
+video{width:100%;max-height:55vh;object-fit:cover;border-radius:10px;background:#000}
+#status{border:2px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--card);overflow-wrap:anywhere}
+#status[data-k=ok]{border-color:var(--ok);color:var(--ok)}
+#status[data-k=warn]{border-color:var(--warn);color:var(--warn)}
+#status[data-k=bad]{border-color:var(--bad);color:var(--bad)}
+ol{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:10px}
+li{display:flex;gap:10px;align-items:center;padding:6px 10px;border-top:1px solid var(--line)}
+li:first-child{border-top:0}
+li span{color:var(--mut);min-width:3ch;font-variant-numeric:tabular-nums}
+li code{flex:1;min-width:0;overflow-wrap:anywhere;font:16px var(--mono)}
+li button{padding:4px 10px;color:var(--bad)}
+li.empty{color:var(--mut);padding:14px}
+textarea{width:100%;font:14px var(--mono);background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px}
+</style>
+<main>
+<h1>Scan Kartu Perdana</h1>
+<p>Hasil: <b>NomorSimcard#4 digit akhir ICCID</b></p>
+<div class="row">
+  <button id="cam" class="main grow">Mulai kamera</button>
+  <label class="btn grow">Foto QR<input id="photo" type="file" accept="image/*" multiple></label>
+</div>
+<video id="video" playsinline muted hidden></video>
+<form id="manual" class="row">
+  <input id="text" type="text" class="grow" placeholder="Alat scanner / tempel isi QR" autocomplete="off" aria-label="Isi QR">
+  <button>Tambah</button>
+</form>
+<div id="status" role="status">Siap. Pindai kartu pertama.</div>
+<label class="row">Format nomor
+  <select id="fmt"><option value="asli">Sesuai QR</option><option value="0">08…</option><option value="62">628…</option></select>
+</label>
+<div class="row"><h2 class="grow" style="text-align:left">Terkumpul: <span id="count">0</span> kartu</h2></div>
+<div class="row">
+  <button id="copy" class="main grow">Salin semua</button>
+  <button id="clear" class="grow">Hapus semua</button>
+</div>
+<textarea id="fallback" rows="6" hidden aria-label="Hasil untuk disalin manual"></textarea>
+<ol id="list"></ol>
+<p>Data diproses dan disimpan di browser perangkat ini saja.</p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script>
+/*PARSE*/
+function parseQR(raw){
+  const groups=String(raw).split(/[^0-9]+/).filter(Boolean);
+  const iccids=groups.filter(g=>g.length===19||g.length===20);
+  const nums=groups.filter(g=>g.length>=9&&g.length<=15&&/^(0|62|8)/.test(g));
+  if(iccids.length!==1||nums.length!==1)return null;
+  return {iccid:iccids[0],num:nums[0]};
+}
+function fmtNum(n,f){
+  if(f==='asli')return n;
+  const core=n.replace(/^(62|0)/,'');
+  return (f==='0'?'0':'62')+core;
+}
+/*END*/
+const $=id=>document.getElementById(id);
+const KEY='kartu-perdana-v1';
+let items=[];
+try{items=JSON.parse(localStorage.getItem(KEY))||[];$('fmt').value=localStorage.getItem(KEY+'-fmt')||'asli'}catch(e){}
+const line=i=>fmtNum(i.num,$('fmt').value)+'#'+i.iccid.slice(-4);
+function save(){try{localStorage.setItem(KEY,JSON.stringify(items));localStorage.setItem(KEY+'-fmt',$('fmt').value)}catch(e){say('Browser tidak bisa menyimpan. Salin hasil sebelum menutup halaman.','warn')}}
+function render(){
+  $('count').textContent=items.length;
+  $('fallback').hidden=true;
+  const ol=$('list');ol.textContent='';
+  if(!items.length){const li=document.createElement('li');li.className='empty';li.textContent='Belum ada kartu.';ol.append(li);return}
+  for(let k=items.length-1;k>=0;k--){
+    const li=document.createElement('li'),n=document.createElement('span'),c=document.createElement('code'),x=document.createElement('button');
+    n.textContent=k+1;c.textContent=line(items[k]);x.textContent='Hapus';
+    x.onclick=()=>{items.splice(k,1);render();save()};
+    li.append(n,c,x);ol.append(li);
+  }
+}
+let audio;
+function beep(freq){
+  try{audio=audio||new AudioContext();const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=freq;g.gain.value=.15;o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+.12)}catch(e){}
+  try{navigator.vibrate&&navigator.vibrate(freq>600?60:[60,60,60])}catch(e){}
+}
+function say(t,k){$('status').textContent=t;$('status').dataset.k=k||''}
+function add(raw){
+  const p=parseQR(raw);
+  if(!p){say('Format tidak dikenali: '+raw,'bad');beep(220);return 'bad'}
+  const at=items.findIndex(i=>i.iccid===p.iccid);
+  if(at>=0){say('Sudah ada di nomor '+(at+1)+': '+line(items[at]),'warn');beep(330);return 'dup'}
+  items.push(p);render();say('Masuk #'+items.length+': '+line(p),'ok');beep(880);save();return 'ok';
+}
+const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+let detector=null;
+try{if('BarcodeDetector' in window)detector=new BarcodeDetector({formats:['qr_code']})}catch(e){}
+async function decode(src,w,h,many){
+  const scale=Math.min(1,(many?2400:1000)/Math.max(w,h));
+  canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
+  ctx.drawImage(src,0,0,canvas.width,canvas.height);
+  if(detector){try{const r=await detector.detect(canvas);if(r.length)return r.map(c=>c.rawValue)}catch(e){detector=null}}
+  if(!window.jsQR)return [];
+  const found=[];
+  for(let n=0;n<(many?30:1);n++){
+    const img=ctx.getImageData(0,0,canvas.width,canvas.height);
+    const r=jsQR(img.data,img.width,img.height);
+    if(!r)break;
+    found.push(r.data);
+    const l=r.location,pts=[l.topLeftCorner,l.topRightCorner,l.bottomRightCorner,l.bottomLeftCorner];
+    ctx.fillStyle='#fff';ctx.beginPath();pts.forEach((q,i)=>i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y));ctx.closePath();ctx.fill();
+  }
+  return found;
+}
+// foto berisi banyak QR: baca ulang per potongan yang saling tumpang tindih
+async function decodeTiles(img,progress){
+  const W=img.naturalWidth,H=img.naturalHeight,found=new Set(),tiles=[];
+  for(const frac of [.12,.18,.27]){
+    const s=Math.round(Math.max(W,H)*frac),step=Math.round(s/3);
+    for(let y=0;y<H-s+step;y+=step)for(let x=0;x<W-s+step;x+=step)tiles.push([Math.max(0,Math.min(x,W-s)),Math.max(0,Math.min(y,H-s)),Math.min(s,W),Math.min(s,H)]);
+  }
+  for(const [i,[x,y,w,h]] of tiles.entries()){
+    const k=600/Math.max(w,h);
+    canvas.width=Math.round(w*k);canvas.height=Math.round(h*k);
+    ctx.drawImage(img,x,y,w,h,0,0,canvas.width,canvas.height);
+    let codes=[];
+    if(detector){try{codes=(await detector.detect(canvas)).map(c=>c.rawValue)}catch(e){detector=null}}
+    if(!codes.length&&window.jsQR){const d=ctx.getImageData(0,0,canvas.width,canvas.height),r=jsQR(d.data,d.width,d.height);if(r)codes=[r.data]}
+    codes.forEach(c=>{if(c)found.add(c)});
+    if(i%20===0){progress(Math.round(i/tiles.length*100),found.size);await new Promise(r=>setTimeout(r))}
+  }
+  return [...found];
+}
+const ready=()=>{if(detector||window.jsQR)return true;say('Pembaca QR gagal dimuat. Periksa internet lalu muat ulang halaman.','bad');return false};
+let stream=null,starting=false,seen=new Map();
+function stop(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('video').hidden=true;$('cam').textContent='Mulai kamera'}
+async function loop(){
+  if(!stream)return;
+  const v=$('video');
+  if(v.videoWidth){
+    const codes=await decode(v,v.videoWidth,v.videoHeight,false);
+    if(!stream)return;
+    const now=Date.now();
+    for(const c of codes){if(now-(seen.get(c)||0)>2500)add(c);seen.set(c,now)}
+  }
+  setTimeout(loop,150);
+}
+$('cam').onclick=async()=>{
+  if(stream){stop();return}
+  if(starting||!ready())return;
+  starting=true;
+  try{
+    audio=audio||new AudioContext();
+  }catch(e){}
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920}}});
+    const v=$('video');v.srcObject=stream;v.hidden=false;await v.play();
+    $('cam').textContent='Stop kamera';say('Kamera aktif. Arahkan ke satu QR, lalu geser ke kartu berikutnya.');seen=new Map();loop();
+  }catch(e){stop();say('Kamera langsung tidak bisa dibuka di sini. Pakai "Foto QR", atau jalankan file aplikasinya dari alamat https dan izinkan kamera.','warn')}
+  starting=false;
+};
+$('photo').onchange=async e=>{
+  const files=[...e.target.files];e.target.value='';
+  if(!files.length||!ready())return;
+  const tally={ok:0,dup:0,bad:0},empty=[];
+  for(const [i,f] of files.entries()){
+    say('Membaca foto '+(i+1)+' dari '+files.length+'…');
+    const url=URL.createObjectURL(f),img=new Image();
+    try{img.src=url;await img.decode();
+      const whole=await decode(img,img.naturalWidth,img.naturalHeight,true);
+      const parts=await decodeTiles(img,(pct,n)=>say('Foto '+(i+1)+' dari '+files.length+': '+pct+'%, '+n+' QR ditemukan'));
+      const codes=[...new Set([...whole,...parts])].filter(Boolean);
+      if(!codes.length)empty.push(i+1);
+      codes.forEach(c=>tally[add(c)]++);
+    }catch(err){empty.push(i+1)}
+    URL.revokeObjectURL(url);
+  }
+  say(tally.ok+' kartu masuk, '+tally.dup+' dobel, '+tally.bad+' format salah.'+(empty.length?' QR tidak terbaca di foto ke-'+empty.join(', ')+'.':'')+' Cocokkan jumlahnya dengan jumlah kartu.',empty.length||tally.bad?'warn':'ok');
+};
+$('manual').onsubmit=e=>{e.preventDefault();const v=$('text').value.trim();if(v)add(v);$('text').value='';$('text').focus()};
+$('fmt').onchange=()=>{render();save()};
+$('copy').onclick=async()=>{
+  if(!items.length){say('Belum ada yang bisa disalin.','warn');return}
+  const text=items.map(line).join('\n');
+  try{await navigator.clipboard.writeText(text);say(items.length+' baris disalin.','ok')}
+  catch(e){const t=$('fallback');t.hidden=false;t.value=text;t.select();say('Salin otomatis ditolak. Salin teks yang sudah dipilih di bawah.','warn')}
+};
+let armed;
+$('clear').onclick=()=>{
+  const b=$('clear');
+  if(!armed){b.textContent='Ketuk lagi untuk menghapus';armed=setTimeout(()=>{armed=null;b.textContent='Hapus semua'},3000);return}
+  clearTimeout(armed);armed=null;b.textContent='Hapus semua';items=[];render();save();say('Daftar dikosongkan.');
+};
+render();
+</script>
