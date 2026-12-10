@@ -47,6 +47,7 @@ li small{display:block;color:var(--mut);font-size:12px;font-variant-numeric:tabu
   <label class="btn grow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 15v5h16v-5"/></svg>Foto QR<input id="photo" type="file" accept="image/*" multiple></label>
 </div>
 <p style="font-size:13px;margin-top:-4px">Izinkan kamera saat mengunjungi situs.</p>
+<button id="deep" hidden>Cari lebih teliti (lebih lama)</button>
 <video id="video" playsinline muted hidden></video>
 <div id="status" role="status">Siap. Pindai kartu pertama.</div>
 <label class="row">Format nomor
@@ -54,7 +55,7 @@ li small{display:block;color:var(--mut);font-size:12px;font-variant-numeric:tabu
 </label>
 <div class="row"><h2 class="grow" style="text-align:left">Terkumpul: <span id="count">0</span> kartu</h2></div>
 <div class="row">
-  <button id="copy" class="main grow">Salin semua</button>
+  <button id="copy" class="main grow">Salin hari ini</button>
   <button id="clear" class="grow">Hapus semua</button>
 </div>
 <textarea id="fallback" rows="6" hidden aria-label="Hasil untuk disalin manual"></textarea>
@@ -99,7 +100,10 @@ function render(){
       day=dayKey(items[k]);
       const h=document.createElement('li');h.className='day';
       h.textContent=dayName(items[k])+' · '+items.filter(i=>dayKey(i)===day).length+' kartu';
-      ol.append(h);
+      const cp=document.createElement('button'),d=day;
+      cp.textContent='Salin';cp.style.color='var(--fg)';
+      cp.onclick=()=>copyDay(d);
+      h.append(cp);ol.append(h);
     }
     const li=document.createElement('li'),n=document.createElement('span'),c=document.createElement('code'),x=document.createElement('button');
     n.textContent=dayNo(k);const w=document.createElement('small');w.textContent=stamp(items[k]);c.textContent=line(items[k]);x.textContent='Hapus';
@@ -187,31 +191,43 @@ $('cam').onclick=async()=>{
   }catch(e){stop();say('Kamera langsung tidak bisa dibuka di sini. Pakai "Foto QR", atau jalankan file aplikasinya dari alamat https dan izinkan kamera.','warn')}
   starting=false;
 };
-$('photo').onchange=async e=>{
-  const files=[...e.target.files];e.target.value='';
+let lastFiles=[],busy=false;
+async function readPhotos(files,deep){
+  if(busy){say('Tunggu, foto sebelumnya masih dibaca.','warn');return}
   if(!files.length||!ready())return;
-  const tally={ok:0,dup:0,bad:0},empty=[];
+  busy=true;$('deep').hidden=true;
+  const tally={ok:0,dup:0,bad:0},empty=[],before=items.length;
   for(const [i,f] of files.entries()){
     say('Membaca foto '+(i+1)+' dari '+files.length+'…');
+    await new Promise(r=>setTimeout(r,30));
     const url=URL.createObjectURL(f),img=new Image();
     try{img.src=url;await img.decode();
-      const whole=await decode(img,img.naturalWidth,img.naturalHeight,true);
-      const parts=await decodeTiles(img,(pct,n)=>say('Foto '+(i+1)+' dari '+files.length+': '+pct+'%, '+n+' QR ditemukan'));
-      const codes=[...new Set([...whole,...parts])].filter(Boolean);
-      if(!codes.length)empty.push(i+1);
+      let codes=deep
+        ?await decodeTiles(img,(pct,n)=>say('Foto '+(i+1)+' dari '+files.length+': '+pct+'%, '+n+' QR ditemukan'))
+        :await decode(img,img.naturalWidth,img.naturalHeight,true);
+      codes=[...new Set(codes)].filter(Boolean);
+      // saat cari teliti, kartu yang sudah masuk tidak dihitung dobel
+      if(deep)codes=codes.filter(c=>{const q=parseQR(c);return !q||!items.some(x=>x.iccid===q.iccid)});
+      else if(!codes.length)empty.push(i+1);
       codes.forEach(c=>tally[add(c)]++);
     }catch(err){empty.push(i+1)}
     URL.revokeObjectURL(url);
   }
-  say(tally.ok+' kartu masuk, '+tally.dup+' dobel, '+tally.bad+' format salah.'+(empty.length?' QR tidak terbaca di foto ke-'+empty.join(', ')+'.':'')+' Cocokkan jumlahnya dengan jumlah kartu.',empty.length||tally.bad?'warn':'ok');
-};
+  busy=false;$('deep').hidden=deep;
+  const head=deep?(items.length-before)+' kartu tambahan ditemukan.':tally.ok+' kartu masuk, '+tally.dup+' dobel.';
+  say(head+(tally.bad?' '+tally.bad+' format salah.':'')+(empty.length?' QR tidak terbaca di foto ke-'+empty.join(', ')+'.':'')+(deep?' Kalau masih kurang, foto ulang lebih dekat.':' Kalau jumlahnya kurang, ketuk "Cari lebih teliti".'),empty.length||tally.bad?'warn':'ok');
+}
+$('photo').onchange=e=>{const files=[...e.target.files];e.target.value='';if(files.length&&!busy)lastFiles=files;readPhotos(files,false)};
+$('deep').onclick=()=>readPhotos(lastFiles,true);
 $('fmt').onchange=()=>{render();save()};
-$('copy').onclick=async()=>{
-  if(!items.length){say('Belum ada yang bisa disalin.','warn');return}
-  const text=items.map(line).join('\n');
-  try{await navigator.clipboard.writeText(text);say(items.length+' baris disalin.','ok')}
+async function copyDay(day){
+  const rows=items.filter(i=>dayKey(i)===day);
+  if(!rows.length){say('Belum ada scan hari ini. Untuk tanggal lain, ketuk "Salin" di judul tanggalnya.','warn');return}
+  const text=rows.map(line).join('\n');
+  try{await navigator.clipboard.writeText(text);say(rows.length+' baris disalin ('+dayName(rows[0])+').','ok')}
   catch(e){const t=$('fallback');t.hidden=false;t.value=text;t.select();say('Salin otomatis ditolak. Salin teks yang sudah dipilih di bawah.','warn')}
-};
+}
+$('copy').onclick=()=>copyDay(new Date().toDateString());
 let armed;
 $('clear').onclick=()=>{
   const b=$('clear');
