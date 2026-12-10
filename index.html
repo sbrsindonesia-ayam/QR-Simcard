@@ -8,20 +8,18 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
 /* satu kolom: tombol scan, status, daftar hasil */
-:root{--bg:#f3f6f6;--card:#fff;--fg:#142326;--mut:#566a6e;--line:#d3dfe0;--acc:#0b6e75;--on:#fff;--ok:#18703a;--warn:#8a5a00;--bad:#b3261e;--mono:ui-monospace,Menlo,Consolas,monospace}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1718;--card:#162324;--fg:#e6efef;--mut:#9bb0b3;--line:#2a3d3f;--acc:#58c3ca;--on:#072224;--ok:#6fd392;--warn:#f0bd55;--bad:#ff8a80;color-scheme:dark}}
-:root[data-theme="dark"]{--bg:#0e1718;--card:#162324;--fg:#e6efef;--mut:#9bb0b3;--line:#2a3d3f;--acc:#58c3ca;--on:#072224;--ok:#6fd392;--warn:#f0bd55;--bad:#ff8a80;color-scheme:dark}
+:root{--bg:#fafafa;--card:#fff;--fg:#1f1f23;--mut:#63636b;--line:#e2e2e6;--acc:#ffd335;--on:#1f1f23;--orn:#c2006b;--ok:#18703a;--warn:#8a5a00;--bad:#b3261e;--mono:ui-monospace,Menlo,Consolas,monospace;color-scheme:light}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif;padding-block:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 main{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
-h1{font-size:20px;margin:0}h2{font-size:16px;margin:0}
+h1{font-size:22px;margin:0}h1::after{content:"";display:block;width:48px;height:4px;margin-top:6px;border-radius:2px;background:var(--orn)}h2{font-size:16px;margin:0}
 p{margin:0;color:var(--mut)}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 button,.btn,select,input[type=text]{font:inherit;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:10px 14px}
 button,.btn{cursor:pointer;font-weight:600}
 .main{background:var(--acc);border-color:var(--acc);color:var(--on)}
 .grow{flex:1 1 150px;text-align:center;min-width:0}
-:focus-visible,.btn:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+:focus-visible,.btn:focus-within{outline:2px solid var(--orn);outline-offset:2px}
 .btn input{position:absolute;opacity:0;width:1px;height:1px}
 video{width:100%;max-height:55vh;object-fit:cover;border-radius:10px;background:#000}
 #status{border:2px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--card);overflow-wrap:anywhere}
@@ -39,11 +37,12 @@ textarea{width:100%;font:14px var(--mono);background:var(--card);color:var(--fg)
 </style>
 <main>
 <h1>Scan Kartu Perdana</h1>
-<p>Hasil: <b>NomorSimcard#4 digit akhir ICCID</b></p>
+<p>Format keluaran untuk pengajuan GA<br>Hasil: <b>Nomor simcard#4 digit ICCID akhir</b></p>
 <div class="row">
   <button id="cam" class="main grow">Mulai kamera</button>
   <label class="btn grow">Foto QR<input id="photo" type="file" accept="image/*" multiple></label>
 </div>
+<p style="font-size:13px;margin-top:-4px">Izinkan kamera saat mengunjungi situs.</p>
 <video id="video" playsinline muted hidden></video>
 <form id="manual" class="row">
   <input id="text" type="text" class="grow" placeholder="Alat scanner / tempel isi QR" autocomplete="off" aria-label="Isi QR">
@@ -61,6 +60,7 @@ textarea{width:100%;font:14px var(--mono);background:var(--card);color:var(--fg)
 <textarea id="fallback" rows="6" hidden aria-label="Hasil untuk disalin manual"></textarea>
 <ol id="list"></ol>
 <p>Data diproses dan disimpan di browser perangkat ini saja.</p>
+<footer style="text-align:center;font-size:12px;color:var(--mut)">Dibuat oleh Afid R</footer>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script>
