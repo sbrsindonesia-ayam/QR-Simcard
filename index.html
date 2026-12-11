@@ -47,7 +47,7 @@ li small{display:block;color:var(--mut);font-size:12px;font-variant-numeric:tabu
   <label class="btn grow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 15v5h16v-5"/></svg>Foto QR<input id="photo" type="file" accept="image/*" multiple></label>
 </div>
 <p style="font-size:13px;margin-top:-4px">Izinkan kamera saat mengunjungi situs.</p>
-<p style="font-size:13px;margin-top:-4px"><b>Tri (089):</b> scan QR dan barcode bersamaan. <b>M3 (081/085):</b> cukup QR.<br>*Untuk nomor Tri harap periksa 4 digit MSISDN, karena beberapa chip mengandung 1 angka unik pada simcard.</p>
+<p style="font-size:13px;margin-top:-4px"><b>Tri (089):</b> scan QR dan barcode bersamaan. <b>Tri rodok sabar ya guys.</b><br><b>M3 (081/085):</b> cukup QR.<br>*Untuk nomor Tri harap periksa 4 digit MSISDN, karena beberapa chip mengandung 1 angka unik pada simcard.</p>
 <button id="deep" hidden>Cari lebih teliti (lebih lama)</button>
 <video id="video" playsinline muted hidden></video>
 <div id="status" role="status">Siap. Pindai kartu pertama.</div>
@@ -87,12 +87,19 @@ function part(raw){
   if(/^89\d{17,18}F?$/i.test(s))return {iccid:s.replace(/F$/i,'')};
   return null;
 }
+// kartu Tri: barcode hanya 19 digit, digit ke-20 di chip adalah digit pemeriksa (Luhn)
+function iccidFull(i){
+  if(i.iccid.length!==19||!/^(0|62)?89/.test(i.num))return i.iccid;
+  let sum=0;
+  [...i.iccid].reverse().forEach((c,k)=>{let d=Number(c);if(k%2===0){d*=2;if(d>9)d-=9}sum+=d});
+  return i.iccid+(10-sum%10)%10;
+}
 /*END*/
 const $=id=>document.getElementById(id);
 const KEY='kartu-perdana-v1';
 let items=[];
 try{items=JSON.parse(localStorage.getItem(KEY))||[];$('fmt').value=localStorage.getItem(KEY+'-fmt')||'asli'}catch(e){}
-const line=i=>fmtNum(i.num,$('fmt').value)+'#'+i.iccid.slice(-4);
+const line=i=>fmtNum(i.num,$('fmt').value)+'#'+iccidFull(i).slice(-4);
 const dayKey=i=>i.t?new Date(i.t).toDateString():'';
 const dayName=i=>i.t?new Date(i.t).toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):'Tanpa tanggal';
 const stamp=i=>{if(!i.t)return '';const d=new Date(i.t),z=n=>String(n).padStart(2,'0');return z(d.getHours())+':'+z(d.getMinutes())+' · '+z(d.getDate())+'/'+z(d.getMonth()+1)+'/'+d.getFullYear()};
