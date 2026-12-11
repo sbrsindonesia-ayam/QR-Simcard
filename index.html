@@ -47,6 +47,7 @@ li small{display:block;color:var(--mut);font-size:12px;font-variant-numeric:tabu
   <label class="btn grow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 15v5h16v-5"/></svg>Foto QR<input id="photo" type="file" accept="image/*" multiple></label>
 </div>
 <p style="font-size:13px;margin-top:-4px">Izinkan kamera saat mengunjungi situs.</p>
+<p style="font-size:13px;margin-top:-4px"><b>Tri (089):</b> scan QR dan barcode bersamaan. <b>M3 (081/085):</b> cukup QR.<br>*Untuk nomor Tri harap periksa 4 digit MSISDN, karena beberapa chip mengandung 1 angka unik pada simcard.</p>
 <button id="deep" hidden>Cari lebih teliti (lebih lama)</button>
 <video id="video" playsinline muted hidden></video>
 <div id="status" role="status">Siap. Pindai kartu pertama.</div>
@@ -64,6 +65,7 @@ li small{display:block;color:var(--mut);font-size:12px;font-variant-numeric:tabu
 <footer style="text-align:center;font-size:12px;color:var(--mut)">Dibuat oleh Afid R</footer>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script>
 /*PARSE*/
 function parseQR(raw){
@@ -77,6 +79,13 @@ function fmtNum(n,f){
   if(f==='asli')return n;
   const core=n.replace(/^(62|0)/,'');
   return (f==='0'?'0':'62')+core;
+}
+// QR atau barcode yang hanya berisi salah satu: nomor saja, atau ICCID saja
+function part(raw){
+  const s=String(raw).trim();
+  if(/^(0|62)8\d{8,11}$/.test(s))return {num:s};
+  if(/^89\d{17,18}F?$/i.test(s))return {iccid:s.replace(/F$/i,'')};
+  return null;
 }
 /*END*/
 const $=id=>document.getElementById(id);
@@ -126,23 +135,67 @@ function add(raw){
 }
 const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
 let detector=null;
-try{if('BarcodeDetector' in window)detector=new BarcodeDetector({formats:['qr_code']})}catch(e){}
+try{if('BarcodeDetector' in window)detector=new BarcodeDetector({formats:['qr_code','code_128']})}catch(e){}
+function readBarcode(){
+  if(!window.ZXing)return null;
+  try{
+    const bmp=new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(canvas)));
+    const hints=new Map([[ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.CODE_128]],[ZXing.DecodeHintType.TRY_HARDER,true]]);
+    return new ZXing.MultiFormatReader().decode(bmp,hints).getText();
+  }catch(e){return null}
+}
 async function decode(src,w,h,many){
-  const scale=Math.min(1,(many?2400:1000)/Math.max(w,h));
+  const scale=Math.min(1,(many?2400:1600)/Math.max(w,h));
   canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
   ctx.drawImage(src,0,0,canvas.width,canvas.height);
-  if(detector){try{const r=await detector.detect(canvas);if(r.length)return r.map(c=>c.rawValue)}catch(e){detector=null}}
-  if(!window.jsQR)return [];
-  const found=[];
-  for(let n=0;n<(many?30:1);n++){
-    const img=ctx.getImageData(0,0,canvas.width,canvas.height);
-    const r=jsQR(img.data,img.width,img.height);
-    if(!r)break;
-    found.push(r.data);
-    const l=r.location,pts=[l.topLeftCorner,l.topRightCorner,l.bottomRightCorner,l.bottomLeftCorner];
-    ctx.fillStyle='#fff';ctx.beginPath();pts.forEach((q,i)=>i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y));ctx.closePath();ctx.fill();
+  let found=[];
+  if(detector){try{found=(await detector.detect(canvas)).map(c=>c.rawValue)}catch(e){detector=null}}
+  const lone=k=>found.some(c=>part(c)&&part(c)[k]);
+  const full=()=>found.some(c=>parseQR(c));
+  if(full()&&!many)return found;
+  if(window.jsQR&&!lone('num')){
+    for(let n=0;n<(many?30:1);n++){
+      const img=ctx.getImageData(0,0,canvas.width,canvas.height);
+      const r=jsQR(img.data,img.width,img.height);
+      if(!r)break;
+      found.push(r.data);
+      const l=r.location,pts=[l.topLeftCorner,l.topRightCorner,l.bottomRightCorner,l.bottomLeftCorner];
+      ctx.fillStyle='#fff';ctx.beginPath();pts.forEach((q,i)=>i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y));ctx.closePath();ctx.fill();
+    }
   }
+  if(!full()&&lone('num')&&!lone('iccid')){const t=readBarcode();if(t)found.push(t)}
   return found;
+}
+// memproses semua kode dari satu frame atau satu foto.
+// Nomor dan ICCID terpisah hanya dipasangkan kalau terbaca bersamaan dan masing-masing cuma satu.
+function handle(codes,live){
+  codes=[...new Set(codes)].filter(Boolean);
+  const out=[],now=Date.now(),full=codes.filter(c=>parseQR(c));
+  if(full.length){
+    for(const c of full){
+      if(!live||now-(seen.get(c)||0)>2500)out.push(add(c));
+      if(live)seen.set(c,now);
+    }
+    return out;
+  }
+  const parts=codes.map(part).filter(Boolean);
+  const nums=[...new Set(parts.map(q=>q.num).filter(Boolean))];
+  const iccids=[...new Set(parts.map(q=>q.iccid).filter(Boolean))];
+  if(!parts.length){
+    for(const c of codes){
+      // barcode lain di kemasan diabaikan saat kamera aktif
+      if(!live){out.push(add(c))}
+    }
+    return out;
+  }
+  const newNums=nums.filter(n=>!items.some(i=>i.num===n));
+  const newIccids=iccids.filter(n=>!items.some(i=>i.iccid===n));
+  if(!newNums.length&&!newIccids.length){if(!live)out.push('dup');return out}
+  if(nums.length>1||iccids.length>1)say('Terlihat lebih dari satu kartu. Scan satu kartu saja.','warn');
+  else if(newNums.length&&newIccids.length)out.push(add(nums[0]+'|'+iccids[0]));
+  else if(nums.length&&iccids.length)say('Nomor atau ICCID ini sudah tercatat dengan pasangan lain. Periksa kartunya.','bad');
+  else{say(nums.length?'Nomor terbaca ('+nums[0]+'). Barcode belum: masukkan barcode ke layar juga.':'Barcode terbaca. QR belum: masukkan QR ke layar juga.','warn');if(!live)out.push('half')}
+  return out;
 }
 // foto berisi banyak QR: baca ulang per potongan yang saling tumpang tindih
 async function decodeTiles(img,progress){
@@ -172,8 +225,7 @@ async function loop(){
   if(v.videoWidth){
     const codes=await decode(v,v.videoWidth,v.videoHeight,false);
     if(!stream)return;
-    const now=Date.now();
-    for(const c of codes){if(now-(seen.get(c)||0)>2500)add(c);seen.set(c,now)}
+    handle(codes,true);
   }
   setTimeout(loop,150);
 }
@@ -187,7 +239,7 @@ $('cam').onclick=async()=>{
   try{
     stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920}}});
     const v=$('video');v.srcObject=stream;v.hidden=false;await v.play();
-    $('camText').textContent='Stop kamera';say('Kamera aktif. Arahkan ke satu QR, lalu geser ke kartu berikutnya.');seen=new Map();loop();
+    $('camText').textContent='Stop kamera';say('Kamera aktif. M3: cukup QR. Tri: QR dan barcode bersamaan, satu kartu.');seen=new Map();loop();
   }catch(e){stop();say('Kamera langsung tidak bisa dibuka di sini. Pakai "Foto QR", atau jalankan file aplikasinya dari alamat https dan izinkan kamera.','warn')}
   starting=false;
 };
@@ -196,7 +248,7 @@ async function readPhotos(files,deep){
   if(busy){say('Tunggu, foto sebelumnya masih dibaca.','warn');return}
   if(!files.length||!ready())return;
   busy=true;$('deep').hidden=true;
-  const tally={ok:0,dup:0,bad:0},empty=[],before=items.length;
+  const tally={ok:0,dup:0,bad:0,half:0},empty=[],before=items.length;
   for(const [i,f] of files.entries()){
     say('Membaca foto '+(i+1)+' dari '+files.length+'…');
     await new Promise(r=>setTimeout(r,30));
@@ -207,15 +259,18 @@ async function readPhotos(files,deep){
         :await decode(img,img.naturalWidth,img.naturalHeight,true);
       codes=[...new Set(codes)].filter(Boolean);
       // saat cari teliti, kartu yang sudah masuk tidak dihitung dobel
-      if(deep)codes=codes.filter(c=>{const q=parseQR(c);return !q||!items.some(x=>x.iccid===q.iccid)});
-      else if(!codes.length)empty.push(i+1);
-      codes.forEach(c=>tally[add(c)]++);
+      if(deep){
+        // foto utuh ikut dibaca agar barcode panjang tidak hilang
+        codes=[...new Set([...codes,...await decode(img,img.naturalWidth,img.naturalHeight,true)])];
+        codes=codes.filter(c=>{const q=parseQR(c);return !q||!items.some(x=>x.iccid===q.iccid)});
+      }else if(!codes.length)empty.push(i+1);
+      handle(codes,false).forEach(r=>{if(!deep||r!=='dup')tally[r]++});
     }catch(err){empty.push(i+1)}
     URL.revokeObjectURL(url);
   }
   busy=false;$('deep').hidden=deep;
   const head=deep?(items.length-before)+' kartu tambahan ditemukan.':tally.ok+' kartu masuk, '+tally.dup+' dobel.';
-  say(head+(tally.bad?' '+tally.bad+' format salah.':'')+(empty.length?' QR tidak terbaca di foto ke-'+empty.join(', ')+'.':'')+(deep?' Kalau masih kurang, foto ulang lebih dekat.':' Kalau jumlahnya kurang, ketuk "Cari lebih teliti".'),empty.length||tally.bad?'warn':'ok');
+  say(head+(tally.bad?' '+tally.bad+' format salah.':'')+(tally.half?' '+tally.half+' foto hanya terbaca nomor atau barcodenya saja.':'')+(empty.length?' QR tidak terbaca di foto ke-'+empty.join(', ')+'.':'')+(deep?' Kalau masih kurang, foto ulang lebih dekat.':' Kalau jumlahnya kurang, ketuk "Cari lebih teliti".'),empty.length||tally.bad||tally.half?'warn':'ok');
 }
 $('photo').onchange=e=>{const files=[...e.target.files];e.target.value='';if(files.length&&!busy)lastFiles=files;readPhotos(files,false)};
 $('deep').onclick=()=>readPhotos(lastFiles,true);
