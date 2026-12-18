@@ -54,7 +54,6 @@ footer{display:flex;gap:6px;align-items:center;justify-content:center;font-size:
 .stats small{display:block;color:var(--mut);font-size:12px}.stats b{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 details{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px}details input{width:100%;margin:8px 0}details p{font-size:13px}
 #uLog li{display:block;font-variant-numeric:tabular-nums}
-#u150,#u550{border-radius:2px;min-height:72px;font-size:22px;border:2px solid var(--fg)}
 .help{text-align:center;font-size:12px;color:var(--mut)}
 </style>
 <main>
@@ -95,6 +94,7 @@ details{background:var(--card);border:1px solid var(--line);border-radius:8px;pa
 <div class="row">
   <button id="uStop" class="grow" hidden>Stop</button>
   <button id="uResume" class="main grow" hidden>Lanjutkan</button>
+  <button id="uReset" class="grow" hidden>Reset progres</button>
 </div>
 <div id="uStatus" role="status">Pilih 150 MB atau 550 MB.</div>
 <div class="bar" aria-hidden="true"><i id="uBar"></i></div>
@@ -366,7 +366,7 @@ render();
 (()=>{
 const $=id=>document.getElementById(id);
 const MB=1048576,CHUNK=20*MB,SRC='https://speed.cloudflare.com/__down',LK='usage-log-v1';
-let got=0,target=0,running=false,ctl=null,wake=null,samples=[],armed=null,log=[];
+let wasReset=false,got=0,target=0,running=false,ctl=null,wake=null,samples=[],armed=null,log=[];
 try{log=JSON.parse(localStorage.getItem(LK))||[]}catch(e){}
 const nf=(b,d)=>(b/MB).toLocaleString('id-ID',{minimumFractionDigits:d,maximumFractionDigits:d});
 const z=n=>String(n).padStart(2,'0');
@@ -388,6 +388,7 @@ function buttons(){
   $('u150').disabled=$('u550').disabled=running;
   $('uStop').hidden=!running;
   $('uResume').hidden=running||!(got>0&&got<target);
+  $('uReset').hidden=!(running||got>0);
 }
 function paint(){
   $('uBar').style.width=(target?Math.min(100,got/target*100):0)+'%';
@@ -426,7 +427,9 @@ async function run(){
     }
   }catch(e){err=e}
   try{wake&&wake.release()}catch(e){}
-  running=false;paint();
+  running=false;
+  if(wasReset){wasReset=false;doReset();return}
+  paint();
   if(got>=target){
     log.unshift({mb:target/MB,t:Date.now()});log=log.slice(0,20);
     try{localStorage.setItem(LK,JSON.stringify(log))}catch(e){}
@@ -440,6 +443,11 @@ async function run(){
   }
   buttons();
 }
+function doReset(){
+  if(armed){clearTimeout(armed.t);armed.btn.textContent=armed.label;armed=null}
+  got=0;target=0;samples=[];paint();
+  say('Progres direset. Pilih 150 MB atau 550 MB.');buttons();
+}
 function start(size){got=0;target=size*MB;paint();run()}
 function arm(btn,size){
   if(running)return;
@@ -450,6 +458,7 @@ function arm(btn,size){
   btn.textContent='Ketuk lagi untuk mulai '+label;
 }
 $('u150').onclick=()=>arm($('u150'),150);$('u550').onclick=()=>arm($('u550'),550);
+$('uReset').onclick=()=>{if(running){wasReset=true;ctl&&ctl.abort()}else doReset()};
 $('uStop').onclick=()=>ctl&&ctl.abort();
 $('uResume').onclick=()=>{if(!running&&got<target)run()};
 window.addEventListener('beforeunload',e=>{if(running){e.preventDefault();e.returnValue=''}});
